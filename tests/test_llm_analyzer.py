@@ -1237,6 +1237,7 @@ class TestLLMRequestMaking:
         monkeypatch.delenv("AWS_DEFAULT_REGION", raising=False)
         monkeypatch.delenv("AWS_PROFILE", raising=False)
         monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "none"))
+        monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "none"))
         config = ProviderConfig(model="bedrock/anthropic.claude-v2", api_key="k")
         assert config.get_request_params()["aws_region_name"] == "us-east-1"
 
