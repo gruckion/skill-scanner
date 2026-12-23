@@ -172,6 +172,8 @@ Changelog = "https://github.com/cisco-ai-defense/skill-scanner/releases"
 skill-scanner = "skill_scanner.cli.cli:main"
 skill-scanner-api = "skill_scanner.api.api_cli:main"
 skill-scanner-pre-commit = "skill_scanner.hooks.pre_commit:main"
+skill-scanner-claude-hook = "skill_scanner.hooks.claude_code:hook_main"
+skill-scanner-install = "skill_scanner.hooks.claude_code:install_main"
 
 [tool.hatch.version]
 source = "vcs"

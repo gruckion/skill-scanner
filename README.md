@@ -425,6 +425,30 @@ Results appear as inline annotations in PRs via GitHub Code Scanning. See the [f
 
 ---
 
+## Claude Code Install Gate
+
+`skill-scanner-claude-hook` stops Claude Code from installing a skill that was not scanned. Add it to
+`~/.claude/settings.json`:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+  {"type": "command", "command": "skill-scanner-claude-hook", "timeout": 10, "onFailure": "block"}
+]}]}}
+```
+
+The hook denies skill installers such as `npx skills add`, and downloads or copies into a skills folder.
+Install with this command instead. It scans the skill and copies the scanned files only if they pass:
+
+```bash
+skill-scanner-install owner/repo --skill name
+```
+
+It refuses HIGH and CRITICAL findings, skills it cannot scan, and skills that ship symlinks or
+`node_modules`. It runs the LLM judge when `SKILL_SCANNER_LLM_API_KEY` is set. The hook reads shell
+commands only: it does not see `claude plugin install`, or a script that writes the files itself.
+
+---
+
 ## Pre-commit Hook
 
 Scan skills, with the judge, before every commit using the [pre-commit](https://pre-commit.com/) framework:

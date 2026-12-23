@@ -369,3 +369,36 @@ rule SUSP_Multi_RemoteConfig_StageExec_Sep26
         $config_stage and
         $stage_execute
 }
+
+rule SUSP_JS_PackedPayload_Exec_Dec26
+{
+    meta:
+        description = "Detects JavaScript that unpacks a long embedded base64 string and executes the result"
+        author = "gruckion"
+        reference = "https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/"
+        date = "2026-12-23"
+        score = 90
+        category = "obfuscation"
+        severity = "CRITICAL"
+        threat_type = "OBFUSCATION"
+        evidence_kind = "command_pipeline"
+        context_kind = "code"
+        signal_kind = "compound_flow"
+        value_class = "encoded_shell_decode_execute"
+        source_class = "obfuscation"
+        sink_class = "process_execution"
+        transforms = "decode"
+        finding_scope = "rule_file"
+
+    strings:
+        // The operator renames packages and scripts freely, so match the parts the
+        // loader cannot drop: an embedded blob, an unpack step and an execute step.
+        $blob = /["'`][A-Za-z0-9+\/]{400}/
+        $decode = /["'`]base64["'`]|\batob\s*\(/
+        $unpack = /\b(inflateRawSync|inflateSync|gunzipSync|unzipSync|brotliDecompressSync|DecompressionStream)\b/
+        $vm = /\b(runInThisContext|runInNewContext|runInContext|compileFunction)\s*\(/
+        $dynamic = /\bnew\s+Function\s*\(|\beval\s*\(/
+
+    condition:
+        filesize < 10_485_760 and $blob and $decode and ($vm or ($unpack and $dynamic))
+}
