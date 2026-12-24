@@ -35,6 +35,7 @@ _CRYPTOMINING_EXEC = "SUSP_Multi_Cryptomining_ConfigExec_Sep26"
 _CRON_C2_PERSISTENCE = "SUSP_Multi_Cron_C2_Persistence_Sep26"
 _REMOTE_MINER_EXEC = "SUSP_Multi_RemoteMiner_AcquireExec_Sep26"
 _REMOTE_CONFIG_EXEC = "SUSP_Multi_RemoteConfig_StageExec_Sep26"
+_JS_PACKED_EXEC = "SUSP_JS_PackedPayload_Exec_Dec26"
 _REJECTED_C2_PAYLOAD_EXEC = "SUSP_Multi_C2Payload_DeliveryExec_Sep26"
 
 
@@ -482,6 +483,7 @@ def test_rule_generation_compiles_deterministically_five_times() -> None:
         _CRON_C2_PERSISTENCE,
         _REMOTE_MINER_EXEC,
         _REMOTE_CONFIG_EXEC,
+        _JS_PACKED_EXEC,
     )
 
 

@@ -40,6 +40,7 @@ from ...llm_reasoning import (
 )
 from ...llm_token_options import resolve_llm_max_tokens
 from .llm_provider_config import LITELLM_AVAILABLE, ProviderConfig
+from .subscription_cli import subscription_completion
 
 
 class LLMTokenUsage(TypedDict):
@@ -624,6 +625,11 @@ class LLMRequestHandler:
         # config must not be diverted into the on-device SDK.
         if getattr(self.provider_config, "is_apple_fm", False) is True:
             return await self._make_apple_fm_request(messages, context)
+        if getattr(self.provider_config, "is_subscription_cli", False) is True:
+            schema = self._sanitize_schema_for_constrained_decoding_mantle(self.response_schema)
+            return await asyncio.to_thread(
+                subscription_completion, self.provider_config.model, messages, schema, self.timeout
+            )
         if self.provider_config.use_google_sdk:
             # For Google SDK, combine system and user messages into a single prompt
             # Google SDK doesn't have separate system/user roles like OpenAI/Anthropic

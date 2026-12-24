@@ -742,6 +742,15 @@ rules:
       enabled: true
     description: "Detects an encoded shell payload decoded directly into a command interpreter"
 
+  YARA_SUSP_JS_PackedPayload_Exec_Dec26:
+    source: yara
+    category: obfuscation
+    taxonomy: AISubtech-9.2.1
+    severity: CRITICAL
+    knobs:
+      enabled: true
+    description: "Detects JavaScript that unpacks a long embedded base64 string and executes the result"
+
   YARA_SUSP_Win_EncodedPowerShell_Exec_Sep26:
     source: yara
     category: obfuscation

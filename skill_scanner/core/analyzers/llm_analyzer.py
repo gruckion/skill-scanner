@@ -55,6 +55,7 @@ from .llm_request_handler import (
     _empty_token_usage,
 )
 from .llm_response_parser import ResponseParser
+from .subscription_cli import DEFAULT_MODELS
 
 if TYPE_CHECKING:
     from ...core.scan_policy import LLMAnalysisPolicy, ScanPolicy
@@ -121,6 +122,8 @@ class LLMProvider(str, Enum):
     - gcp-vertex: Google Cloud Vertex AI
     - ollama: Local Ollama models
     - apple-fm: On-device Apple Foundation Models
+    - claude-code: Claude subscription, through the ``claude`` CLI
+    - codex-cli: ChatGPT subscription, through the ``codex`` CLI
     - openrouter: OpenRouter API
     - orcarouter: OrcaRouter API
     """
@@ -134,6 +137,8 @@ class LLMProvider(str, Enum):
     GCP_VERTEX = "gcp-vertex"
     OLLAMA = "ollama"
     APPLE_FM = "apple-fm"
+    CLAUDE_CODE = "claude-code"
+    CODEX_CLI = "codex-cli"
     OPENROUTER = "openrouter"
     ORCAROUTER = "orcarouter"
 
@@ -354,6 +359,7 @@ class LLMAnalyzer(BaseAnalyzer):
                 "gcp-vertex": "vertex_ai/gemini-3.8-flash",
                 "ollama": "ollama/llama2",
                 "apple-fm": "apple-fm/system",
+                **DEFAULT_MODELS,
                 "openrouter": "openrouter/openai/gpt-5.6-sol",
                 "orcarouter": "orcarouter/anthropic/claude-sonnet-5",
             }
