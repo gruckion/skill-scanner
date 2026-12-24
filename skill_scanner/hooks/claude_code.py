@@ -15,9 +15,9 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """
-Claude Code install gate for agent skills.
+Claude Code and Codex install gate for agent skills.
 
-``skill-scanner-claude-hook`` is a PreToolUse hook. It denies Bash commands that
+``skill-scanner-claude-hook`` is a PreToolUse hook for both; they send the same input. It denies Bash commands that
 install a skill and names the command to use instead.
 
 ``skill-scanner-install`` fetches a skill, scans it, and copies the scanned files
@@ -29,6 +29,8 @@ Hook setup, in ``~/.claude/settings.json``::
     {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
         {"type": "command", "command": "skill-scanner-claude-hook",
          "timeout": 10, "onFailure": "block"}]}]}}
+
+Codex takes the same entry without ``onFailure``, in ``~/.codex/hooks.json``.
 """
 
 from __future__ import annotations
@@ -92,7 +94,8 @@ def hook_main() -> int:
         reason = (
             "Blocked: skills must be scanned before they are installed. Run "
             "`skill-scanner-install <owner/repo or local folder> --skill <name>`, which scans the skill "
-            "and installs it only if it passes. If it is refused, show the findings to the user and stop; "
+            "and installs it only if it passes. It installs into ~/.claude/skills; for Codex add "
+            "`--dest ~/.codex/skills`. Allow it 10 minutes. If it is refused, show the findings to the user and stop; "
             "do not install it another way."
         )
         decision = {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": reason}
@@ -100,25 +103,58 @@ def hook_main() -> int:
     return 0
 
 
-def _refusals(skill_dir: Path) -> list[str]:
+def _refusals(skill_dir: Path, judges: list[str]) -> list[str]:
     """Reasons not to install *skill_dir*; empty when it passes."""
-    from .pre_commit import check_severity_threshold, format_finding, scan_skill
+    from ..core.analyzer_factory import build_analyzers
+    from ..core.analyzers.llm_analyzer import LLMAnalyzer
+    from ..core.exceptions import SkillLoadError
+    from ..core.models import Severity
+    from ..core.scan_policy import ScanPolicy
+    from ..core.scanner import SkillScanner
 
     reasons = [
         f"  {path.relative_to(skill_dir)}: a skill must not ship {'symlinks' if path.is_symlink() else 'node_modules'}"
         for path in skill_dir.rglob("*")
         if path.is_symlink() or path.name == "node_modules"
     ]
-    use_llm = bool(os.environ.get("SKILL_SCANNER_LLM_API_KEY"))
-    result = scan_skill(skill_dir, {"policy": "balanced", "use_behavioral": True, "use_llm": use_llm})
-    if result.get("error"):
-        reasons.append(f"  could not be scanned: {result['error']}")
-    reasons += [format_finding(f) for f in result["findings"] if check_severity_threshold({"findings": [f]}, "high")]
+    policy = ScanPolicy.from_preset("balanced")
+    policy.llm_analysis.max_instruction_body_chars = 200_000
+    policy.llm_analysis.max_code_file_chars = 200_000
+    policy.llm_analysis.max_referenced_file_chars = 200_000
+    policy.llm_analysis.max_total_prompt_chars = 600_000
+
+    # The next judge runs only if this one gave no valid answer, never to overrule it.
+    for name in judges:
+        judge = LLMAnalyzer(provider=name, policy=policy, timeout=600)
+        analyzers = [*build_analyzers(policy, use_behavioral=True), judge]
+        try:
+            with SkillScanner(analyzers=analyzers, policy=policy) as scanner:
+                findings = scanner.scan_skill(skill_dir).findings
+        except SkillLoadError as exc:
+            return [*reasons, f"  could not be scanned: {exc}"]
+        if judge.last_error is None:
+            break
+        print(f"AI check with {name} failed: {judge.last_error}", file=sys.stderr)
+
+    # The scanner reports a failed or partial AI check as INFO, which would pass.
+    if judge.last_error is not None:
+        reasons.append("  the AI check did not run")
+    else:
+        print(f"AI check ({name}): {judge.last_overall_verdict} - {judge.last_overall_assessment}")
+        # SUSPICIOUS covers any finding, even LOW, so the severities below decide on it.
+        if judge.last_overall_verdict not in {"SAFE", "SUSPICIOUS"}:
+            reasons.append(f"  the AI check says {judge.last_overall_verdict or 'nothing'}")
+    reasons += [
+        f"  [{finding.severity.value}] {finding.title} ({finding.file_path})"
+        for finding in findings
+        if finding.severity in {Severity.HIGH, Severity.CRITICAL} or finding.rule_id == "LLM_CONTEXT_BUDGET_EXCEEDED"
+    ]
     return reasons
 
 
 def install_main(args: list[str] | None = None) -> int:
     """Scan skills and install the ones asked for. Returns 0 only if all were installed."""
+    from ..core.analyzers.subscription_cli import DEFAULT_MODELS
     from ..core.exceptions import RepoFetchError
     from ..core.repo_fetcher import clone_repo, resolve_repo_url
 
@@ -127,6 +163,12 @@ def install_main(args: list[str] | None = None) -> int:
     parser.add_argument("--skill", action="append", default=[], help="Skill folder name (repeatable)")
     parser.add_argument("--dest", type=Path, default=Path("~/.claude/skills"), help="Skills folder to install into")
     parser.add_argument("--link", action="store_true", help="Link to a local folder instead of copying it")
+    parser.add_argument(
+        "--judge",
+        action="append",
+        choices=list(DEFAULT_MODELS),
+        help="CLI whose subscription runs the AI check (default: claude-code, then codex-cli if that fails)",
+    )
     options = parser.parse_args(args)
 
     local = Path(options.source).expanduser()
@@ -155,7 +197,7 @@ def install_main(args: list[str] | None = None) -> int:
                     print(f"REFUSED {name}: {dest / name} already exists")
                     refused = True
                     continue
-                reasons = _refusals(found[name])
+                reasons = _refusals(found[name], options.judge or list(DEFAULT_MODELS))
                 if reasons:
                     print(f"REFUSED {name}:", *reasons, sep="\n")
                     refused = True

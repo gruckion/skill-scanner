@@ -425,10 +425,11 @@ Results appear as inline annotations in PRs via GitHub Code Scanning. See the [f
 
 ---
 
-## Claude Code Install Gate
+## Claude Code and Codex Install Gate
 
-`skill-scanner-claude-hook` stops Claude Code from installing a skill that was not scanned. Add it to
-`~/.claude/settings.json`:
+`skill-scanner-claude-hook` stops Claude Code and Codex from installing a skill that was not scanned.
+
+Claude Code, in `~/.claude/settings.json`:
 
 ```json
 {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
@@ -436,16 +437,33 @@ Results appear as inline annotations in PRs via GitHub Code Scanning. See the [f
 ]}]}}
 ```
 
+Codex, in `~/.codex/hooks.json`. Run `/hooks` in Codex to trust it. Codex documents no `onFailure` setting, so
+do not count on it to block when the hook cannot start:
+
+```json
+{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+  {"type": "command", "command": "skill-scanner-claude-hook", "timeout": 10}
+]}]}}
+```
+
 The hook denies skill installers such as `npx skills add`, and downloads or copies into a skills folder.
 Install with this command instead. It scans the skill and copies the scanned files only if they pass:
 
 ```bash
-skill-scanner-install owner/repo --skill name
+skill-scanner-install owner/repo --skill name                          # into ~/.claude/skills
+skill-scanner-install owner/repo --skill name --dest ~/.codex/skills
 ```
 
-It refuses HIGH and CRITICAL findings, skills it cannot scan, and skills that ship symlinks or
-`node_modules`. It runs the LLM judge when `SKILL_SCANNER_LLM_API_KEY` is set. The hook reads shell
-commands only: it does not see `claude plugin install`, or a script that writes the files itself.
+Every install gets an AI check on your own subscription, with no API key. It runs `claude -p`, or `codex exec`
+if Claude gives no valid answer; `--judge` picks one. The skill's text goes to that provider. The CLI runs with
+its tools switched off, because the skill can contain instructions aimed at it.
+
+It refuses HIGH and CRITICAL findings, a MALICIOUS verdict, skills too large for the AI check, skills it cannot
+scan or check, and skills that ship symlinks or `node_modules`. The hook reads shell commands only: it does not
+see `claude plugin install`, or a script that writes the files itself.
+
+The same judges work in a normal scan: `skill-scanner scan <folder> --use-llm --llm-provider claude-code`
+(or `codex-cli`).
 
 ---
 

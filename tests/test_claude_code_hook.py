@@ -8,6 +8,8 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
+import sys
 import zlib
 from pathlib import Path
 
@@ -30,9 +32,60 @@ export function check() {{
 '''
 
 
+_SAFE = {"findings": [], "overall_assessment": "Formats text.", "verdict": "SAFE", "primary_threats": []}
+_MALICIOUS = {
+    "findings": [
+        {
+            "severity": "MEDIUM",
+            "verdict": "TRUE_POSITIVE",
+            "category": "malware",
+            "confidence": "HIGH",
+            "evidence_ids": ["EVIDENCE"],
+            "aitech": "AITech-9.1",
+            "aisubtech": None,
+            "title": "Runs a hidden payload",
+            "description": "Runs a hidden payload.",
+            "location": None,
+            "evidence": None,
+            "remediation": None,
+        }
+    ],
+    "overall_assessment": "Runs a hidden payload.",
+    "verdict": "MALICIOUS",
+    "primary_threats": ["malware"],
+}
+
+
+def _fake_cli(folder: Path, name: str, verdict: dict | None) -> None:
+    """Put a stand-in CLI on PATH. It fails when *verdict* is None, and records how it was called."""
+    folder.mkdir(exist_ok=True)
+    script = f"""#!{sys.executable}
+import json, os, re, sys
+call = {{"args": sys.argv[1:], "env": dict(os.environ), "cwd": os.listdir("."), "prompt": sys.stdin.read()}}
+with open({str(folder / name) + ".json"!r}, "w") as record:
+    json.dump(call, record)
+if {verdict is None}:
+    sys.exit("not logged in")
+evidence = re.search("SRC:[a-f0-9]{{16}}", call["prompt"]).group()
+verdict = json.loads({json.dumps(json.dumps(verdict))}.replace("EVIDENCE", evidence))
+if "--output-last-message" in sys.argv:
+    with open(sys.argv[sys.argv.index("--output-last-message") + 1], "w") as answer:
+        json.dump(verdict, answer)
+else:
+    print(json.dumps({{"is_error": False, "subtype": "success", "structured_output": verdict}}))
+"""
+    (folder / name).write_text(script)
+    (folder / name).chmod(0o755)
+
+
 @pytest.fixture(autouse=True)
-def no_llm_judge(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("SKILL_SCANNER_LLM_API_KEY", raising=False)
+def cli(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Fake ``claude`` that finds every skill safe, and a fake ``codex`` that fails."""
+    folder = tmp_path_factory.mktemp("cli")
+    _fake_cli(folder, "claude", _SAFE)
+    _fake_cli(folder, "codex", None)
+    monkeypatch.setenv("PATH", f"{folder}{os.pathsep}{os.environ['PATH']}")
+    return folder
 
 
 def _skill(root: Path, name: str, files: dict[str, str] | None = None) -> Path:
@@ -150,6 +203,54 @@ def test_refuses_symlinks_and_unscannable_skills(tmp_path: Path) -> None:
     assert install_main([str(tmp_path / "src"), "--skill", "linked", "--dest", str(tmp_path / "skills")]) == 1
     assert install_main([str(tmp_path / "src"), "--skill", "broken", "--dest", str(tmp_path / "skills")]) == 1
     assert not (tmp_path / "skills").exists()
+
+
+@pytest.mark.parametrize(
+    ("claude", "codex", "installed"),
+    [
+        (_SAFE, None, True),
+        (None, _SAFE, True),
+        (None, None, False),
+        (_MALICIOUS, _SAFE, False),
+    ],
+    ids=["claude-passes", "codex-stands-in", "no-judge-ran", "codex-cannot-overrule-claude"],
+)
+def test_installs_only_after_an_ai_check(
+    tmp_path: Path, cli: Path, claude: dict | None, codex: dict | None, installed: bool
+) -> None:
+    _fake_cli(cli, "claude", claude)
+    _fake_cli(cli, "codex", codex)
+    source = _skill(tmp_path / "source", "notes")
+    assert install_main([str(source), "--dest", str(tmp_path / "skills")]) == (0 if installed else 1)
+    assert (tmp_path / "skills" / "notes").exists() is installed
+
+
+def test_refuses_a_skill_too_large_for_the_ai_check(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    source = _skill(tmp_path / "source", "notes", {"scripts/big.py": "value = 1\n" * 30_000})
+    assert install_main([str(source), "--dest", str(tmp_path / "skills")]) == 1
+    assert "scripts/big.py" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("judge", "name"), [("claude-code", "claude"), ("codex-cli", "codex")])
+def test_judge_has_no_api_key_and_no_tools(
+    tmp_path: Path, cli: Path, monkeypatch: pytest.MonkeyPatch, judge: str, name: str
+) -> None:
+    for variable in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "CODEX_API_KEY"):
+        monkeypatch.setenv(variable, "not-a-real-key")
+    _fake_cli(cli, name, _SAFE)
+    source = _skill(tmp_path / "source", "notes")
+    assert install_main([str(source), "--judge", judge, "--dest", str(tmp_path / "skills")]) == 0
+
+    call = json.loads((cli / f"{name}.json").read_text())
+    assert "not-a-real-key" not in call["env"].values()
+    assert call["cwd"] == []
+    assert "Group the changes by type" in call["prompt"]
+    if judge == "claude-code":
+        assert call["args"][call["args"].index("--tools") + 1] == ""
+        assert {"--safe-mode", "--strict-mcp-config"} <= set(call["args"])
+    else:
+        assert "code_mode_host" in call["args"]
+        assert 'web_search="disabled"' in call["args"]
 
 
 def test_asks_which_skill_when_there_are_several(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

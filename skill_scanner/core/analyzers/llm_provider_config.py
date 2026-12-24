@@ -34,6 +34,7 @@ from .llm_request_options import (
     resolve_llm_user,
     supports_openai_user_param,
 )
+from .subscription_cli import DEFAULT_MODELS
 
 logger = logging.getLogger(__name__)
 
@@ -218,6 +219,9 @@ class ProviderConfig:
                 "Bedrock Mantle model. Use provider 'apple-fm' with an apple-fm/ model, "
                 "or a bedrock-mantle model without the apple-fm provider."
             )
+        self.is_subscription_cli = not self.is_openai_compatible and model_lower.startswith(
+            tuple(f"{name}/" for name in DEFAULT_MODELS)
+        )
         self.is_openrouter = not self.is_openai_compatible and model_lower.startswith("openrouter/")
         self.is_orcarouter = self.provider == "orcarouter" or (
             not self.is_openai_compatible and model_lower.startswith("orcarouter/")
@@ -261,6 +265,8 @@ class ProviderConfig:
             if not LITELLM_AVAILABLE:
                 raise ImportError("LiteLLM is required for OrcaRouter. Install with: pip install litellm")
             self.model = self._normalize_orcarouter_model_name(model)
+        elif self.is_subscription_cli:
+            self.model = model
         elif self.is_apple_fm:
             # On-device Foundation Models. Keep the apple-fm/ prefix so the
             # request handler can dispatch without LiteLLM or an API key.
@@ -371,6 +377,7 @@ class ProviderConfig:
           at all.
         - Ollama: No API key needed (local)
         - Apple Foundation Models: No API key needed (on-device)
+        - Claude Code and Codex CLI: No API key needed (the CLI is logged in)
         - Azure: Falls back to Entra ID (``az login``) when no API key is set
         """
         if api_key is not None:
@@ -381,7 +388,7 @@ class ProviderConfig:
             return None
         elif self.is_ollama:
             return None
-        elif self.is_apple_fm:
+        elif self.is_apple_fm or self.is_subscription_cli:
             return None
         elif self.is_bedrock_mantle:
             # SigV4 signing uses ambient AWS credentials, not an API key.
@@ -476,6 +483,7 @@ class ProviderConfig:
             and not self.is_ollama
             and not self.is_vertex
             and not self.is_apple_fm
+            and not self.is_subscription_cli
             and not self.api_key
         ):
             if self.is_azure:
