@@ -53,6 +53,8 @@ _INSTALLER = re.compile(
     r"skills(?:@\S+)?\s+(?:-\S+\s+)*(?:add|a|install|i|update|upgrade|use|sync|experimental_\w+)"
     r"|(?:skillkit|openskills|clawhub)(?:@\S+)?\s+(?:-\S+\s+)*(?:add|install|i|update|sync)"
     r"|gh\s+skills?\s+(?:install|update)"
+    # Codex's built-in skill-installer skill.
+    r"|(?:(?:python[\d.]*|uv\s+run)\s+(?:-\S+\s+)*\S*)?install-skill-from-github\.py"
     r")(?![\w-])"
 )
 _FETCH = re.compile(rf"{_START}(?:sudo\s+)?(?:curl|wget|unzip|tar|git\s+(?:-\S+\s+)*clone)\b")

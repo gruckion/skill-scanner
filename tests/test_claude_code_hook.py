@@ -111,6 +111,8 @@ def _skill(root: Path, name: str, files: dict[str, str] | None = None) -> Path:
         "bunx skills use owner/repo@skill",
         "npx skills update",
         "skills add owner/repo",
+        "python3 ~/.codex/skills/.system/skill-installer/scripts/install-skill-from-github.py --repo o/r --path x",
+        "cd scripts && ./install-skill-from-github.py --url https://github.com/o/r/tree/main/x",
         "bash -c 'npx skills add owner/repo'",
         "skillkit install owner/repo",
         "npx clawhub@latest install skill",
@@ -141,6 +143,7 @@ def test_blocks_skill_installs(command: str) -> None:
         "npx skills-lint add",
         "curl -s https://example.com/data.json",
         "skill-scanner-install owner/repo --skill x --dest ~/.agents/skills",
+        "cat ~/.codex/skills/.system/skill-installer/scripts/install-skill-from-github.py",
     ],
 )
 def test_allows_other_commands(command: str) -> None:
