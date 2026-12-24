@@ -43,6 +43,7 @@ import shlex
 import shutil
 import sys
 from contextlib import nullcontext
+from dataclasses import replace
 from pathlib import Path
 
 _SKILLS_DIR = r"\.(?:claude|agents|codex|cursor)/skills\b"
@@ -110,9 +111,17 @@ def _refusals(skill_dir: Path, judges: list[str]) -> list[str]:
     from ..core.analyzer_factory import build_analyzers
     from ..core.analyzers.llm_analyzer import LLMAnalyzer
     from ..core.exceptions import SkillLoadError
-    from ..core.models import Severity
+    from ..core.models import Finding, Severity, Skill
     from ..core.scan_policy import ScanPolicy
     from ..core.scanner import SkillScanner
+
+    class Judge(LLMAnalyzer):
+        """Shows the AI every text file. The scanner shows scripts, and files SKILL.md names one by one."""
+
+        def analyze(self, skill: Skill) -> list[Finding]:
+            shown = {"SKILL.md", *(script.relative_path for script in skill.get_scripts())}
+            others = [f.relative_path for f in skill.files if f.file_type != "binary" and f.relative_path not in shown]
+            return super().analyze(replace(skill, referenced_files=others))
 
     reasons = [
         f"  {path.relative_to(skill_dir)}: a skill must not ship {'symlinks' if path.is_symlink() else 'node_modules'}"
@@ -127,7 +136,7 @@ def _refusals(skill_dir: Path, judges: list[str]) -> list[str]:
 
     # The next judge runs only if this one gave no valid answer, never to overrule it.
     for name in judges:
-        judge = LLMAnalyzer(provider=name, policy=policy, timeout=600)
+        judge = Judge(provider=name, policy=policy, timeout=600)
         analyzers = [*build_analyzers(policy, use_behavioral=True), judge]
         try:
             with SkillScanner(analyzers=analyzers, policy=policy) as scanner:

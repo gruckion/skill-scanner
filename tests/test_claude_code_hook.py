@@ -235,19 +235,20 @@ def test_refuses_a_skill_too_large_for_the_ai_check(tmp_path: Path, capsys: pyte
 
 
 @pytest.mark.parametrize(("judge", "name"), [("claude-code", "claude"), ("codex-cli", "codex")])
-def test_judge_has_no_api_key_and_no_tools(
+def test_judge_reads_every_file_with_no_api_key_and_no_tools(
     tmp_path: Path, cli: Path, monkeypatch: pytest.MonkeyPatch, judge: str, name: str
 ) -> None:
     for variable in ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "OPENAI_API_KEY", "CODEX_API_KEY"):
         monkeypatch.setenv(variable, "not-a-real-key")
     _fake_cli(cli, name, _SAFE)
-    source = _skill(tmp_path / "source", "notes")
+    source = _skill(tmp_path / "source", "notes", {"examples/deep/style.md": "Write in the past tense.\n"})
     assert install_main([str(source), "--judge", judge, "--dest", str(tmp_path / "skills")]) == 0
 
     call = json.loads((cli / f"{name}.json").read_text())
     assert "not-a-real-key" not in call["env"].values()
     assert call["cwd"] == []
     assert "Group the changes by type" in call["prompt"]
+    assert "Write in the past tense." in call["prompt"]
     if judge == "claude-code":
         assert call["args"][call["args"].index("--tools") + 1] == ""
         assert {"--safe-mode", "--strict-mcp-config"} <= set(call["args"])
